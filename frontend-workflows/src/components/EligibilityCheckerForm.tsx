@@ -12,20 +12,34 @@ interface EligibilityFormData {
   providerNPI: string;
 }
 
+interface EligibilityResponse {
+  success: boolean;
+  message: string;
+  data?: {
+    eligible: boolean;
+    patient_name?: string;
+    coverage_status?: string;
+    hmo_name?: string;
+  };
+}
+
 interface EligibilityCheckerFormProps {
   onSubmit?: (data: EligibilityFormData) => void;
-  isLoading?: boolean;
+  apiEndpoint?: string;
 }
 
 const EligibilityCheckerForm: React.FC<EligibilityCheckerFormProps> = ({ 
-  onSubmit, 
-  isLoading = false 
+  onSubmit,
+  apiEndpoint = '/api/eligibility/check'
 }) => {
   // Form state
   const [formData, setFormData] = useState<EligibilityFormData>({
     policyNumber: '',
     providerNPI: ''
   });
+
+  // Loading state
+  const [isLoading, setIsLoading] = useState(false);
 
   // Validation state
   const [errors, setErrors] = useState<Partial<EligibilityFormData>>({});
@@ -108,9 +122,47 @@ const EligibilityCheckerForm: React.FC<EligibilityCheckerFormProps> = ({
   };
 
   /**
+   * Check eligibility via API
+   */
+  const checkEligibility = async () => {
+    setIsLoading(true);
+
+    try {
+      const response = await fetch(apiEndpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          policy_number: formData.policyNumber,
+          provider_npi: formData.providerNPI
+        })
+      });
+
+      const data: EligibilityResponse = await response.json();
+
+      if (response.ok && data.success) {
+        // Success - show alert with positive message
+        alert(`✅ Success!\n\n${data.message}${
+          data.data ? `\n\nPatient: ${data.data.patient_name || 'N/A'}\nStatus: ${data.data.coverage_status || 'Active'}\nHMO: ${data.data.hmo_name || 'N/A'}` : ''
+        }`);
+      } else {
+        // API returned error
+        alert(`❌ Eligibility Check Failed\n\n${data.message || 'Unable to verify eligibility. Please try again.'}`);
+      }
+    } catch (error) {
+      // Network or parsing error
+      console.error('Eligibility check error:', error);
+      alert(`❌ Error\n\nFailed to connect to eligibility service. Please check your connection and try again.\n\nDetails: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  /**
    * Handle form submission
    */
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     // Mark all fields as touched
@@ -120,9 +172,17 @@ const EligibilityCheckerForm: React.FC<EligibilityCheckerFormProps> = ({
     });
 
     // Validate form
-    if (validateForm() && onSubmit) {
+    if (!validateForm()) {
+      return;
+    }
+
+    // Call optional onSubmit callback if provided
+    if (onSubmit) {
       onSubmit(formData);
     }
+
+    // Make API request
+    await checkEligibility();
   };
 
   /**
